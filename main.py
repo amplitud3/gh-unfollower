@@ -1,12 +1,46 @@
 import requests
+import sys
 
-token: str = "YOUR Github TOKEN"  # don't forget to give your token the access for unfollowing users in github settings
-headers: dict = {
-    "Authorization": f"Bearer {token}",
+# =========================
+# BANNER
+# =========================
+
+def print_banner() -> None:
+    banner = r"""
+   ██████╗ ██╗  ██╗    ██╗   ██╗███╗   ██╗
+  ██╔════╝ ██║  ██║    ██║   ██║████╗  ██║
+  ██║  ███╗███████║    ██║   ██║██╔██╗ ██║
+  ██║   ██║██╔══██║    ██║   ██║██║╚██╗██║
+  ╚██████╔╝██║  ██║    ╚██████╔╝██║ ╚████║
+   ╚═════╝ ╚═╝  ╚═╝     ╚═════╝ ╚═╝  ╚═══╝
+
+        GitHub Un/Follower Manager
+        --------------------------
+        Follow back • Unfollow ghosts
+    """
+    print(banner)
+
+
+
+# =========================
+# CONFIGURATION
+# =========================
+
+ # don't forget to give your token the access for unfollowing and following users in github settings
+ 
+TOKEN: str = "PASTE_YOUR_TOKEN_HERE"
+BASE_URL: str = "https://api.github.com"
+
+HEADERS: dict[str, str] = {
+    "Authorization": f"Bearer {TOKEN}",
     "Accept": "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
 }
 
+
+# =========================
+# paginated data handling
+# =========================
 
 def get_paginated_data(url: str) -> list:
     """
@@ -22,7 +56,7 @@ def get_paginated_data(url: str) -> list:
     data: list = []
 
     while pages_remaining:
-        r: requests.Response = requests.get(url, headers=headers)
+        r: requests.Response = requests.get(url, headers=HEADERS)
         data += r.json()
 
         if r.links.get("next"):
@@ -33,99 +67,183 @@ def get_paginated_data(url: str) -> list:
     return data
 
 
-def get_followers() -> list:
-    """
-    Retrieve a list of followers for the authenticated GitHub user.
 
-    Returns:
-        list: A list of usernames representing followers.
-    """
-    url: str = "https://api.github.com/user/followers?per_page=100"
-    data: list = get_paginated_data(url)
-    return [user["login"] for user in data]
+# =========================
+# GITHUB DATA FUNCTIONS
+# =========================
+
+def get_followers() -> list:
+    url = f"{BASE_URL}/user/followers?per_page=100"
+    users = get_paginated_data(url)
+    return [user["login"] for user in users]
 
 
 def get_followings() -> list:
-    """
-    Retrieve a list of users that the authenticated GitHub user is following.
-
-    Returns:
-        list: A list of usernames representing followings.
-    """
-    url: str = "https://api.github.com/user/following?per_page=100"
-    data: list = get_paginated_data(url)
-    return [user["login"] for user in data]
+    url = f"{BASE_URL}/user/following?per_page=100"
+    users = get_paginated_data(url)
+    return [user["login"] for user in users]
 
 
 def get_ghost_users() -> list:
-    """
-    Identify users that the authenticated GitHub user is following but who are not following back.
-
-    Returns:
-        list: A list of usernames representing ghost users.
-    """
-    followers: list = get_followers()
-    followings: list = get_followings()
-    ghosts: list = []
-
-    for user in followings:
-        if user not in followers:
-            ghosts.append(user)
-
-    return ghosts
+    followers = set(get_followers())
+    followings = set(get_followings())
+    return sorted(followings - followers)
 
 
-while True:
-    menu_text = """MENU OPTIONS:
+def get_users_i_dont_follow_back() -> list:
+    followers = set(get_followers())
+    followings = set(get_followings())
+    return sorted(followers - followings)
+
+
+# =========================
+# ACTIONS
+# =========================
+
+def unfollow_user(username: str) -> None:
+    url = f"{BASE_URL}/user/following/{username}"
+    r = requests.delete(url, headers=HEADERS)
+
+    if r.status_code == 204:
+        print(f"[+] Unfollowed {username}")
+    elif r.status_code == 404:
+        print(f"[!] {username} not found or already unfollowed")
+    else:
+        print(f"[!] Failed to unfollow {username}: {r.status_code}")
+
+
+def follow_user(username: str) -> bool:
+    url = f"{BASE_URL}/user/following/{username}"
+
+    # attempt follow
+    r = requests.put(url, headers=HEADERS)
+
+    if r.status_code not in (204, 304):
+        print(f"[!] Failed to follow {username}: {r.status_code}")
+        return False
+
+    # Verify follow happend
+    verify = requests.get(url, headers=HEADERS)
+
+    if verify.status_code == 204:
+        print(f"[+] Followed {username}")
+        return True
+    else:
+        print(f"[!] {username} cannot be followed (account disabled/restricted)")
+        return False
+
+
+# =========================
+# MENU LOOP
+# =========================
+
+def main() -> None:
+    print_banner()
+
+    try:
+        while True:
+            print("""
+MENU OPTIONS:
 0. Exit
 1. List Followers
 2. List Followings
 3. List Users Not Following Back
 4. Unfollow Users Not Following Back
+5. List Users I Don’t Follow Back
+6. Follow Users Who Follow Me Back
+""")
 
-Enter the corresponding number:"""
+            choice = input("Enter choice: ").strip()
 
-    choice = input(menu_text)
-    if choice == "1":
-        followers = get_followers()
-        for user in followers:
-            print(user)
-        print("\nTotal number of followers:", len(followers))
+            if choice == "1":
+                followers = get_followers()
+                for user in followers:
+                    print(user)
+                print(f"\nTotal followers: {len(followers)}")
 
-    elif choice == "2":
-        followings = get_followings()
-        for user in followings:
-            print(user)
-        print("\nTotal number of followings:", len(followings))
+            elif choice == "2":
+                followings = get_followings()
+                for user in followings:
+                    print(user)
+                print(f"\nTotal followings: {len(followings)}")
 
-    elif choice == "3":
-        ghosts = get_ghost_users()
-        ghosts_number = len(ghosts)
-        if ghosts_number:
-            for user in ghosts:
-                print(user)
-            print(f"\n{ghosts_number} users are not following you back.")
-        else:
-            print("\nCongrats! You have no ghost users.")
+            elif choice == "3":
+                ghosts = get_ghost_users()
+                if ghosts:
+                    for user in ghosts:
+                        print(user)
+                    print(f"\n{len(ghosts)} users are not following you back.")
+                else:
+                    print("\nCongrats! You have no ghost users.")
 
-    elif choice == "4":
-        ghosts = get_ghost_users()
-        ghosts_number = len(ghosts)
-        if ghosts_number:
-            for user in ghosts:
-                url: str = f"https://api.github.com/user/following/{user}"
-                r: requests.Response = requests.delete(url, headers=headers)
-                print(f'{user} has been unfollowed.')
+            elif choice == "4":
+                ghosts = get_ghost_users()
+                if not ghosts:
+                    print("\nCongrats! You have no ghost users.")
+                    continue
 
-            print(f"\n{ghosts_number} users have been removed.")
-        else:
-            print("\nCongrats! You have no ghost users.")
+                print("\nUsers to be unfollowed:")
+                for user in ghosts:
+                    print(user)
 
-    elif choice == "0":
-        print("Bye!")
-        break
+                confirm = input(
+                    f"\nUnfollow {len(ghosts)} users? (y/n): "
+                ).lower()
 
-    else:
-        print("Unknown Option Selected!\nPlease Try Again.")
+                if confirm != "y":
+                    print("Operation cancelled.")
+                    continue
 
-    print("======================================================\n")
+                for user in ghosts:
+                    unfollow_user(user)
+
+            elif choice == "5":
+                users = get_users_i_dont_follow_back()
+                if users:
+                    for user in users:
+                        print(user)
+                    print(f"\n{len(users)} users follow you, but you don’t follow them back.")
+                else:
+                    print("\nYou already follow everyone who follows you.")
+
+            elif choice == "6":
+                users = get_users_i_dont_follow_back()
+                if not users:
+                    print("\nYou already follow everyone who follows you.")
+                    continue
+
+                print("\nUsers to follow back:")
+                for user in users:
+                    print(user)
+
+                confirm = input(
+                    f"\nFollow {len(users)} users? (y/n): "
+                ).lower()
+
+                if confirm != "y":
+                    print("Operation cancelled.")
+                    continue
+
+                for user in users:
+                    follow_user(user)
+
+            elif choice == "0":
+                print("Bye!")
+                sys.exit(0)
+
+            else:
+                print("Invalid option.")
+
+            print("\n" + "=" * 50)
+
+    except KeyboardInterrupt:
+        print("\nInterrupted. Bye!")
+        sys.exit(0)
+        
+# =========================
+# ENTRY POINT
+# =========================
+
+if __name__ == "__main__":
+    main()
+        
